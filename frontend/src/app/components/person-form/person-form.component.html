@@ -1,0 +1,64 @@
+<form [formGroup]="form" (ngSubmit)="onSubmit()" class="person-form">
+  <h2>{{ editTarget ? 'Edit Person' : 'Add New Person' }}</h2>
+
+  <div class="form-row">
+    <div class="field">
+      <label for="firstName">First Name *</label>
+      <input id="firstName" formControlName="firstName" type="text" placeholder="Alice" />
+      @if (form.get('firstName')?.invalid && form.get('firstName')?.touched) {
+        <span class="error">First name is required.</span>
+      }
+    </div>
+    <div class="field">
+      <label for="lastName">Last Name *</label>
+      <input id="lastName" formControlName="lastName" type="text" placeholder="Johnson" />
+      @if (form.get('lastName')?.invalid && form.get('lastName')?.touched) {
+        <span class="error">Last name is required.</span>
+      }
+    </div>
+  </div>
+
+  <div class="form-row">
+    <div class="field">
+      <label for="email">Email *</label>
+      <input id="email" formControlName="email" type="email" placeholder="alice@example.com" />
+      @if (form.get('email')?.invalid && form.get('email')?.touched) {
+        <span class="error">A valid email is required.</span>
+      }
+    </div>
+    <div class="field">
+      <label for="phone">Phone</label>
+      <input id="phone" formControlName="phone" type="text" placeholder="+1 555-0101" />
+    </div>
+  </div>
+
+  <div class="form-row">
+    <div class="field">
+      <label for="age">Age</label>
+      <input id="age" formControlName="age" type="number" placeholder="32" min="0" max="150" />
+    </div>
+    <div class="field">
+      <label for="occupation">Occupation</label>
+      <input
+        id="occupation"
+        formControlName="occupation"
+        type="text"
+        placeholder="Software Engineer"
+      />
+    </div>
+  </div>
+
+  <div class="form-row">
+    <div class="field full-width">
+      <label for="city">City</label>
+      <input id="city" formControlName="city" type="text" placeholder="San Francisco" />
+    </div>
+  </div>
+
+  <div class="form-actions">
+    <button type="button" class="btn-secondary" (click)="onCancel()">Cancel</button>
+    <button type="submit" class="btn-primary" [disabled]="form.invalid">
+      {{ editTarget ? 'Save Changes' : 'Add Person' }}
+    </button>
+  </div>
+</form>

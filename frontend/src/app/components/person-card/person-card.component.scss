@@ -1,0 +1,176 @@
+.card {
+  background: #fff;
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  position: relative;
+  transition: box-shadow 0.2s;
+
+  &:hover {
+    box-shadow: 0 4px 16px rgba(99, 102, 241, 0.1);
+  }
+
+  &--pending {
+    opacity: 0.6;
+    pointer-events: none;
+    border-color: #c7d2fe;
+  }
+}
+
+// ── Per-op pending states ─────────────────────────────────
+// add → green
+.card[data-pending='add'] {
+  opacity: 0.7;
+  border-color: #6ee7b7;
+  background: #f0fdf4;
+}
+
+// update → amber
+.card[data-pending='update'] {
+  opacity: 0.7;
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+// delete → red
+.card[data-pending='delete'] {
+  opacity: 0.5;
+  border-color: #fca5a5;
+  background: #fff1f2;
+}
+
+.card-pending-banner {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
+  align-self: flex-start;
+
+  .card[data-pending='add'] & {
+    color: #065f46;
+    background: #d1fae5;
+  }
+
+  .card[data-pending='update'] & {
+    color: #92400e;
+    background: #fef3c7;
+  }
+
+  .card[data-pending='delete'] & {
+    color: #9f1239;
+    background: #ffe4e6;
+  }
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  letter-spacing: 0.02em;
+}
+
+.name-block {
+  display: flex;
+  flex-direction: column;
+
+  h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: #1e293b;
+  }
+
+  .occupation {
+    font-size: 0.8rem;
+    color: #64748b;
+  }
+}
+
+.card-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.detail {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: #475569;
+
+  .icon {
+    font-size: 0.9rem;
+    width: 18px;
+    text-align: center;
+  }
+
+  a {
+    color: #6366f1;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.card-actions {
+  display: flex;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid #f1f5f9;
+
+  button {
+    flex: 1;
+    padding: 0.4rem 0;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+    transition: background 0.15s;
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
+
+  .btn-edit {
+    background: #e0e7ff;
+    color: #4338ca;
+
+    &:hover:not(:disabled) {
+      background: #c7d2fe;
+    }
+  }
+
+  .btn-delete {
+    background: #fee2e2;
+    color: #dc2626;
+
+    &:hover:not(:disabled) {
+      background: #fecaca;
+    }
+  }
+}

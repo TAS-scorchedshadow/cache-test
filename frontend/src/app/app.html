@@ -1,0 +1,86 @@
+<div class="shell">
+  <!-- Header -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1>People Directory</h1>
+    </div>
+    <div class="topbar-right">
+      <button class="btn-refresh" (click)="fetchPeople()" title="Refresh list">↺ Refresh</button>
+      <button class="btn-add" (click)="openCreateForm()">+ Add Person</button>
+    </div>
+  </header>
+
+  <!-- Error banner -->
+  @if (errorMessage()) {
+    <div class="error-banner">
+      {{ errorMessage() }}
+      <button (click)="errorMessage.set(null)">✕</button>
+    </div>
+  }
+
+  <!-- Form modal -->
+  @if (showForm()) {
+    <div class="modal-overlay" (click)="closeForm()">
+      <div class="modal-panel" (click)="$event.stopPropagation()">
+        <app-person-form
+          [editTarget]="editTarget()"
+          (save)="onSave($event)"
+          (cancel)="closeForm()"
+        />
+      </div>
+    </div>
+  }
+
+  <!-- Main content -->
+  <main class="content">
+    @if (loading()) {
+      <div class="loading-state">
+        <span class="spinner"></span>
+        <p>Loading people...</p>
+      </div>
+    } @else if (people().length === 0) {
+      <div class="empty-state">
+        <p>No records yet. Add the first person!</p>
+        <button class="btn-add" (click)="openCreateForm()">+ Add Person</button>
+      </div>
+    } @else {
+      <div class="info-bar">
+        <span>{{ people().length }} record{{ people().length !== 1 ? 's' : '' }}</span>
+      </div>
+      <div class="grid">
+        @for (person of people(); track person.id) {
+          <app-person-card
+            [person]="person"
+            (edit)="openEditForm($event)"
+            (delete)="onDelete($event)"
+          />
+        }
+      </div>
+    }
+  </main>
+
+  <!-- Cache debug panel -->
+  <aside class="cache-debug">
+    <h2>
+      Cache <span class="cache-count">({{ cacheSnapshot().length }})</span>
+      <span class="poll-indicator" [class.poll-flash]="pollFlash()">⬤</span>
+      @if (lastPolledAt()) {
+        <span class="poll-time">last poll {{ lastPolledAt() | date: 'HH:mm:ss' }}</span>
+      }
+    </h2>
+    @if (cacheSnapshot().length === 0) {
+      <p class="cache-empty">No pending entries.</p>
+    } @else {
+      @for (entry of cacheSnapshot(); track entry.id) {
+        <div class="cache-entry" [attr.data-op]="entry.op">
+          <span class="cache-op">{{ entry.op }}</span>
+          <span class="cache-id">{{ entry.id }}</span>
+          @if (entry.expiresAt) {
+            <span class="cache-expires">exp {{ entry.expiresAt | date: 'HH:mm:ss' }}</span>
+          }
+          <pre class="cache-payload">{{ entry | json }}</pre>
+        </div>
+      }
+    }
+  </aside>
+</div>

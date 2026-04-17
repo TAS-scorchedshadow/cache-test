@@ -1,0 +1,44 @@
+<div class="card" [attr.data-pending]="person.cache_entry_type">
+  @if (isPending) {
+    <div class="card-pending-banner">{{ pendingLabel }}</div>
+  }
+  <div class="card-header">
+    <div class="avatar">{{ person.firstName[0] }}{{ person.lastName[0] }}</div>
+    <div class="name-block">
+      <h3>{{ person.firstName }} {{ person.lastName }}</h3>
+      @if (person.occupation) {
+        <span class="occupation">{{ person.occupation }}</span>
+      }
+    </div>
+  </div>
+
+  <div class="card-details">
+    <div class="detail">
+      <span class="icon">✉</span>
+      <a [href]="'mailto:' + person.email">{{ person.email }}</a>
+    </div>
+    @if (person.phone) {
+      <div class="detail">
+        <span class="icon">📞</span>
+        <span>{{ person.phone }}</span>
+      </div>
+    }
+    @if (person.city) {
+      <div class="detail">
+        <span class="icon">📍</span>
+        <span>{{ person.city }}</span>
+      </div>
+    }
+    @if (person.age) {
+      <div class="detail">
+        <span class="icon">🎂</span>
+        <span>{{ person.age }} years old</span>
+      </div>
+    }
+  </div>
+
+  <div class="card-actions">
+    <button class="btn-edit" (click)="edit.emit(person)">Edit</button>
+    <button class="btn-delete" (click)="delete.emit(person.id)">Delete</button>
+  </div>
+</div>

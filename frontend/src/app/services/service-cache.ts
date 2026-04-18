@@ -1,40 +1,61 @@
 import { signal, computed } from '@angular/core';
 
+export enum CacheOp {
+  Update = 'update',
+  Add = 'add',
+  Delete = 'delete',
+}
+
 /** The three kinds of pending change the cache can represent. */
 export type CacheEntry<T> =
-  | { op: 'update'; diff: Partial<T>; expiresAt: Date | null }
-  | { op: 'add'; record: T; expiresAt: Date | null }
-  | { op: 'delete'; expiresAt: Date | null };
+  | { op: CacheOp.Update; diff: Partial<T>; expiresAt: Date | null }
+  | { op: CacheOp.Add; record: T; expiresAt: Date | null }
+  | { op: CacheOp.Delete; expiresAt: Date | null };
 
 export type CacheType = {
-  cache_entry_type: 'update' | 'add' | 'delete' | null;
+  cache_entry_type: CacheOp | null;
 };
 
 /**
  * A generic, service-agnostic cache that tracks pending mutations as typed
  * entries keyed by record id.
  *
- * `applyToList` applies all three operation types in one pass:
- *  - 'update' entries are spread onto the matching record.
- *  - 'delete' entries cause the matching record to be filtered out.
- *  - 'add'    entries are appended for records not present in rawPeople.
+ * Each entry is one of three operation types (see `CacheOp`):
+ *  - `Add`    — a full record not yet acknowledged by the server.
+ *  - `Update` — a partial diff to overlay onto an existing server record.
+ *  - `Delete` — a marker indicating the record is pending removal.
  *
- * Entries are stored in an Angular signal so any `computed()` that calls
- * `applyToList` automatically re-evaluates whenever the cache changes.
+ * Entries are stored in an Angular signal in client service. Clients will create and own their own cache
+ * We expose the following
+ * 1. snapshot - Debugging for Cache
+ * 2. applyToList() - Apply cache operations to a list
+ * 3. tagList() - Same as above except
+ *   - update entries aren't updated but instead have an update tag.
+ *   - deleted entries aren't deleted but instead have an delete tag.
  *
- * Each writer accepts an optional `timeoutMs`. When provided, the entry is
- * automatically cleared after that many milliseconds.
+ * Each writer accepts an optional `timeoutSecs`. Expiry is evaluated lazily
+ * on read — expired entries are skipped in `applyToList`/`tagList` and
+ * physically removed at the start of the next write via `evictExpired`.
+ *
+ * Special write behaviours:
+ *  - `update` on a pending `Add` entry merges the diff into the staged
+ *    record and keeps the entry as `Add` (so the record stays visible).
+ *  - `invalidateFromResponse` compares the server payload against staged
+ *    entries and evicts only those the server has already caught up with,
+ *    leaving in-flight mutations untouched.
  *
  * Typical flow:
- *  1. User triggers a mutation (create / update / delete).
- *  2. Record the intent via `add`, `update`, or `remove`.
- *  3. Any `computed` that depends on `applyToList` re-runs automatically.
- *  4. Once the server confirms, call `clear(id)` to drop the entry.
+ * 1. User triggers an operation, update, add, delete
+ * 2. Relevant service for operation holds a cache. Upon the call we write into the diff cache
+ * 3. Since no response is returned from the backend at this point in time ALWAYS assume it succeeded
+ *      -> In future we can use backend response to invalidate cache
+ * 4. Upon next fetch call invalidate(). Invalidate the cache by seeing if the operation is in the returned data
  */
 export class ServiceCache<T extends { id: string }> {
   private entries = signal<Record<string, CacheEntry<T>>>({});
 
   /** Read-only view of all current cache entries, reactive to every mutation. */
+  // Mostly used for debugging
   readonly snapshot = computed(() =>
     Object.entries(this.entries()).map(([id, entry]) => ({ id, ...entry })),
   );
@@ -47,7 +68,7 @@ export class ServiceCache<T extends { id: string }> {
     const expiresAt = timeoutSecs != null ? new Date(Date.now() + timeoutSecs * 1000) : null;
     this.entries.update((current) => ({
       ...current,
-      [record.id]: { op: 'add', record, expiresAt },
+      [record.id]: { op: CacheOp.Add, record, expiresAt },
     }));
   }
 
@@ -64,16 +85,19 @@ export class ServiceCache<T extends { id: string }> {
       const existing = current[id];
 
       // Case 4: pending add — merge diff into the staged record, keep op:'add'.
-      if (existing?.op === 'add') {
+      if (existing?.op === CacheOp.Add) {
         return {
           ...current,
-          [id]: { op: 'add', record: { ...existing.record, ...diff }, expiresAt },
+          [id]: { op: CacheOp.Add, record: { ...existing.record, ...diff }, expiresAt },
         };
       }
 
       // Pending update — accumulate diffs.
-      const prevDiff = existing?.op === 'update' ? existing.diff : {};
-      return { ...current, [id]: { op: 'update', diff: { ...prevDiff, ...diff }, expiresAt } };
+      const prevDiff = existing?.op === CacheOp.Update ? existing.diff : {};
+      return {
+        ...current,
+        [id]: { op: CacheOp.Update, diff: { ...prevDiff, ...diff }, expiresAt },
+      };
     });
   }
 
@@ -83,7 +107,7 @@ export class ServiceCache<T extends { id: string }> {
     const expiresAt = timeoutSecs != null ? new Date(Date.now() + timeoutSecs * 1000) : null;
     this.entries.update((current) => ({
       ...current,
-      [id]: { op: 'delete', expiresAt },
+      [id]: { op: CacheOp.Delete, expiresAt },
     }));
   }
 
@@ -117,23 +141,19 @@ export class ServiceCache<T extends { id: string }> {
       for (const [id, entry] of Object.entries(current)) {
         if (this.isExpired(entry)) continue; // already stale — drop it
 
-        if (entry.op === 'add') {
-          // Keep if server hasn't acknowledged the new record yet.
+        if (entry.op === CacheOp.Add) {
           if (!serverById.has(id)) retained[id] = entry;
-        } else if (entry.op === 'update') {
+        } else if (entry.op === CacheOp.Update) {
           const serverRecord = serverById.get(id);
           if (!serverRecord) {
-            // Record gone from server entirely — keep entry as it may be re-added.
             retained[id] = entry;
           } else {
-            // Keep if any diffed field still differs from the server value.
             const stillPending = (Object.keys(entry.diff) as (keyof T)[]).some(
-              (key) => serverRecord[key] !== entry.diff[key],
+              (key) => !this.deepEqual(serverRecord[key], entry.diff[key]),
             );
             if (stillPending) retained[id] = entry;
           }
-        } else if (entry.op === 'delete') {
-          // Keep if server still includes the record (deletion not yet processed).
+        } else if (entry.op === CacheOp.Delete) {
           if (serverById.has(id)) retained[id] = entry;
         }
       }
@@ -169,11 +189,11 @@ export class ServiceCache<T extends { id: string }> {
       })
       .map((r): T & CacheType => {
         const e = snapshot[r.id];
-        if (e && e.op === 'update' && live(e)) {
-          return { ...r, ...e.diff, cache_entry_type: 'update' };
+        if (e && e.op === CacheOp.Update && live(e)) {
+          return { ...r, ...e.diff, cache_entry_type: CacheOp.Update };
         }
-        if (e && e.op === 'delete' && live(e)) {
-          return { ...r, cache_entry_type: 'delete' };
+        if (e && e.op === CacheOp.Delete && live(e)) {
+          return { ...r, cache_entry_type: CacheOp.Delete };
         }
         return { ...r, cache_entry_type: null };
       });
@@ -181,12 +201,12 @@ export class ServiceCache<T extends { id: string }> {
     const existingIds = new Set(records.map((r) => r.id));
     const additions = Object.values(snapshot)
       .filter(
-        (e): e is { op: 'add'; record: T; expiresAt: Date | null } =>
-          e.op === 'add' &&
+        (e): e is { op: CacheOp.Add; record: T; expiresAt: Date | null } =>
+          e.op === CacheOp.Add &&
           live(e) &&
-          !existingIds.has((e as { op: 'add'; record: T; expiresAt: Date | null }).record.id),
+          !existingIds.has((e as { op: CacheOp.Add; record: T; expiresAt: Date | null }).record.id),
       )
-      .map((e): T & CacheType => ({ ...e.record, cache_entry_type: 'add' }));
+      .map((e): T & CacheType => ({ ...e.record, cache_entry_type: CacheOp.Add }));
 
     return [...updated, ...additions];
   }
@@ -217,14 +237,28 @@ export class ServiceCache<T extends { id: string }> {
     const existingIds = new Set(records.map((r) => r.id));
     const additions = Object.values(snapshot)
       .filter(
-        (e): e is { op: 'add'; record: T; expiresAt: Date | null } =>
-          e.op === 'add' &&
+        (e): e is { op: CacheOp.Add; record: T; expiresAt: Date | null } =>
+          e.op === CacheOp.Add &&
           live(e) &&
-          !existingIds.has((e as { op: 'add'; record: T; expiresAt: Date | null }).record.id),
+          !existingIds.has((e as { op: CacheOp.Add; record: T; expiresAt: Date | null }).record.id),
       )
-      .map((e): T & CacheType => ({ ...e.record, cache_entry_type: 'add' }));
+      .map((e): T & CacheType => ({ ...e.record, cache_entry_type: CacheOp.Add }));
 
     return [...tagged, ...additions];
+  }
+
+  /** Single-record variant of `applyToList`. Spreads any pending diff onto the record,
+   *  or returns `null` if the record has a pending delete. */
+  apply(record: T): (T & CacheType) | null {
+    const results = this.applyToList([record]);
+    // applyToList filters out deletes, so an empty result means the record is pending deletion.
+    return results[0] ?? null;
+  }
+
+  /** Single-record variant of `tagList`. Returns the record tagged with its pending op
+   *  (server values are never changed). */
+  tag(record: T): T & CacheType {
+    return this.tagList([record])[0];
   }
 
   // ── Internals ─────────────────────────────────────────────────────────────
@@ -248,5 +282,17 @@ export class ServiceCache<T extends { id: string }> {
 
   private isExpired(entry: CacheEntry<T>): boolean {
     return entry.expiresAt !== null && entry.expiresAt.getTime() <= Date.now();
+  }
+
+  private deepEqual(a: unknown, b: unknown): boolean {
+    if (a === b) return true;
+    if (a == null || b == null) return false;
+    if (typeof a !== 'object' || typeof b !== 'object') return false;
+    const keysA = Object.keys(a as object);
+    const keysB = Object.keys(b as object);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((k) =>
+      this.deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+    );
   }
 }
